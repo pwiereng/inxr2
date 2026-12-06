@@ -7,6 +7,7 @@ import os
 from typing import Any
 
 from src.client import Inxr2Client
+from src.references import fetch_references_by_name
 from src.staleness import check_staleness, prepend_warning
 from src.urls import build_browse_url
 
@@ -125,20 +126,15 @@ async def handle(
             seen_ids.add(sym["id"])
             unique_symbols.append(sym)
 
-    # Step 3: Fetch direct references
-    async def fetch_refs(symbol: dict[str, Any]) -> list[dict[str, Any]]:
-        ref_params: dict[str, Any] = {"by_name": "true", "limit": 200}
-        if branch:
-            ref_params["branch"] = branch
-        if commit:
-            ref_params["commit"] = commit
-        refs_data = await client.get(
-            f"/api/symbols/{symbol['id']}/references", params=ref_params
-        )
-        return refs_data.get("items", [])  # type: ignore[no-any-return]
-
-    ref_results = await asyncio.gather(*[fetch_refs(s) for s in unique_symbols])
-    all_refs: list[dict[str, Any]] = [ref for refs in ref_results for ref in refs]
+    # Step 3: Fetch direct references — once per repository, not per same-named
+    # symbol: by_name=true returns the same set for each of them (#641)
+    ref_params: dict[str, Any] = {"limit": 200}
+    if branch:
+        ref_params["branch"] = branch
+    if commit:
+        ref_params["commit"] = commit
+    fetched = await fetch_references_by_name(client, unique_symbols, ref_params)
+    all_refs: list[dict[str, Any]] = fetched.items
 
     # Step 4: Group by file and classify
     file_refs: dict[str, list[dict[str, Any]]] = {}
