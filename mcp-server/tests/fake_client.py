@@ -20,6 +20,7 @@ class FakeInxr2Client(Inxr2Client):
         self._repositories: list[dict[str, Any]] = []
         self._symbols: list[dict[str, Any]] = []
         self._references: dict[int, list[dict[str, Any]]] = {}  # symbol_id -> refs
+        self._next_reference_id = 1  # reference ids are globally unique, as in the DB
         self._search_results: list[dict[str, Any]] = []
         self._branches: dict[int, list[dict[str, Any]]] = {}  # repo_id -> branches
         self._stats: dict[int, dict[str, Any]] = {}  # repo_id -> stats
@@ -91,16 +92,19 @@ class FakeInxr2Client(Inxr2Client):
         line: int,
         ref_type: str = "usage",
         text: str = "",
+        column: int = 0,
     ) -> None:
         if symbol_id not in self._references:
             self._references[symbol_id] = []
+        ref_id = self._next_reference_id
+        self._next_reference_id += 1
         self._references[symbol_id].append(
             {
-                "id": len(self._references[symbol_id]) + 1,
+                "id": ref_id,
                 "source_file_id": 1,
                 "source_file_path": file_path,
                 "source_line": line,
-                "source_column": 0,
+                "source_column": column,
                 "target_symbol_id": symbol_id,
                 "reference_text": text,
                 "reference_type": ref_type,
@@ -374,8 +378,27 @@ class FakeInxr2Client(Inxr2Client):
         if "/references" in path and "/symbols/" in path:
             parts = path.split("/")
             symbol_id = int(parts[3])  # /api/symbols/{id}/references
-            refs = self._references.get(symbol_id, [])
-            return {"items": refs, "total": len(refs), "symbol_name": ""}
+            symbol = next((s for s in self._symbols if s["id"] == symbol_id), None)
+            if params.get("by_name", "true") in ("true", True) and symbol is not None:
+                # Like the API: every reference to the symbol's *name* within
+                # the symbol's repository, whichever same-named symbol it targets.
+                same_name_ids = [
+                    s["id"]
+                    for s in self._symbols
+                    if s["name"] == symbol["name"]
+                    and s["repository_id"] == symbol["repository_id"]
+                ]
+                refs = [
+                    r for sid in same_name_ids for r in self._references.get(sid, [])
+                ]
+            else:
+                refs = self._references.get(symbol_id, [])
+            ref_limit = int(params.get("limit", 100))
+            return {
+                "items": refs[:ref_limit],
+                "total": len(refs),
+                "symbol_name": symbol["name"] if symbol else "",
+            }
 
         # GET /api/symbols
         if path == "/api/symbols":

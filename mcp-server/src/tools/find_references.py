@@ -6,6 +6,7 @@ from typing import Any
 
 from src.client import Inxr2Client
 from src.errors import McpToolError
+from src.references import fetch_references_by_name
 from src.staleness import check_staleness, prepend_warning
 from src.urls import build_browse_url
 
@@ -17,8 +18,14 @@ TOOL_DESCRIPTION = (
     "and other usages — results come from the semantic index, not text search. "
     "Use ref_type to narrow results (e.g. 'call' for callers only, 'type_annotation' "
     "for type-checking impact). If you need both the definition and references, "
-    "use explain_symbol instead — it returns both in one call."
+    "use explain_symbol instead — it returns both in one call. "
+    "Only places that name the symbol are found: uses through an inferred type "
+    "(e.g. a Swift `.caseName` where the enum is expected) are not, so also use "
+    "search_code or grep when you need complete coverage."
 )
+
+# Per-repository page size for the references endpoint (the API allows 500)
+_REFERENCE_LIMIT = 100
 
 TOOL_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -54,8 +61,6 @@ async def handle(
     arguments: dict[str, Any],
     frontend_url: str | None = None,
 ) -> str:
-    import asyncio
-
     name = arguments["name"]
     repository = arguments.get("repository")
     ref_type = arguments.get("ref_type")
@@ -91,36 +96,26 @@ async def handle(
             f"No symbols found matching '{name}'.", staleness_warning
         )
 
-    # Step 3: Get references for matching symbols (by_name=true for cross-repo)
-    seen_symbol_ids: set[int] = set()
-    unique_symbols = []
-    for symbol in symbols_data["items"]:
-        if symbol["id"] not in seen_symbol_ids:
-            seen_symbol_ids.add(symbol["id"])
-            unique_symbols.append(symbol)
-
-    async def fetch_refs(symbol: dict[str, Any]) -> list[dict[str, Any]]:
-        ref_params: dict[str, Any] = {"by_name": "true", "limit": 100}
-        if branch:
-            ref_params["branch"] = branch
-        if commit:
-            ref_params["commit"] = commit
-        refs_data = await client.get(
-            f"/api/symbols/{symbol['id']}/references",
-            params=ref_params,
-        )
-        return [
-            {
-                "file": ref.get("source_file_path", "unknown"),
-                "line": ref.get("source_line"),
-                "type": ref.get("reference_type", "unknown"),
-                "context": ref.get("reference_text", ""),
-            }
-            for ref in refs_data["items"]
-        ]
-
-    results = await asyncio.gather(*[fetch_refs(s) for s in unique_symbols])
-    all_references: list[dict[str, Any]] = [ref for refs in results for ref in refs]
+    # Step 3: Get references. by_name=true returns the name's references for the
+    # whole repository, so a type and its same-named extensions share one set:
+    # fetch it once per repository, not once per symbol (#641).
+    ref_params: dict[str, Any] = {"limit": _REFERENCE_LIMIT}
+    if branch:
+        ref_params["branch"] = branch
+    if commit:
+        ref_params["commit"] = commit
+    fetched = await fetch_references_by_name(client, symbols_data["items"], ref_params)
+    all_references: list[dict[str, Any]] = [
+        {
+            "file": ref.get("source_file_path", "unknown"),
+            "line": ref.get("source_line"),
+            "column": ref.get("source_column"),
+            "type": ref.get("reference_type", "unknown"),
+            "context": ref.get("reference_text", ""),
+        }
+        for ref in fetched.items
+    ]
+    truncated = fetched.total > len(fetched.items)
 
     # Step 4: Filter by ref_type if specified
     if ref_type:
@@ -128,11 +123,17 @@ async def handle(
 
     # Step 5: Format output
     lines = [f"References for '{name}': {len(all_references)} found"]
+    if truncated:
+        filtered = ", before the ref_type filter" if ref_type else ""
+        lines.append(
+            f"  Note: showing the first {len(fetched.items)} of {fetched.total} "
+            f"references{filtered} — results are truncated."
+        )
     if not all_references:
         lines.append("No references found.")
     else:
         for ref in all_references:
-            location = f"{ref['file']}:{ref['line']}" if ref["line"] else ref["file"]
+            location = _format_location(ref)
             lines.append(f"  [{ref['type']}] {location}")
             if ref["context"]:
                 lines.append(f"    {ref['context']}")
@@ -150,3 +151,13 @@ async def handle(
                 lines.append(f"    {url}")
 
     return prepend_warning("\n".join(lines), staleness_warning)
+
+
+def _format_location(ref: dict[str, Any]) -> str:
+    """``file:line:col`` (1-based column), so same-line references stay distinct."""
+    if not ref["line"]:
+        return str(ref["file"])
+    location = f"{ref['file']}:{ref['line']}"
+    if ref["column"] is not None:
+        location += f":{ref['column'] + 1}"
+    return location

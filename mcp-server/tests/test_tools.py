@@ -118,6 +118,91 @@ class TestFindReferences:
 
         assert "http://" not in result
 
+    @staticmethod
+    def _type_with_extensions(client: FakeInxr2Client, repository_id: int) -> None:
+        """A Swift enum plus two same-named ``extension`` symbols (issue #641)."""
+        client.add_symbol(
+            10 * repository_id,
+            "HippoStage",
+            kind="enum",
+            file_path="Scoring/HippoStage.swift",
+            start_line=10,
+            repository_id=repository_id,
+        )
+        for offset, path in ((1, "HippoStage+Screen.swift"), (2, "StageUpBurst.swift")):
+            client.add_symbol(
+                10 * repository_id + offset,
+                "HippoStage",
+                kind="extension",
+                file_path=path,
+                start_line=5,
+                repository_id=repository_id,
+            )
+
+    async def test_same_named_symbols_list_each_reference_once(self) -> None:
+        """Regression #641: N same-named symbols must not yield N copies."""
+        client = FakeInxr2Client()
+        client.add_repository(1, "carbingo")
+        self._type_with_extensions(client, 1)
+        client.add_reference(10, "Home.swift", 3, "type_annotation", "HippoStage")
+        client.add_reference(11, "Screen.swift", 7, "type_annotation", "HippoStage")
+
+        result = await find_references.handle(
+            client, {"name": "HippoStage", "repository": "carbingo"}
+        )
+
+        assert "2 found" in result
+        assert result.count("Home.swift:3") == 1
+        assert result.count("Screen.swift:7") == 1
+        # One by_name call covers every same-named symbol in the repository
+        ref_calls = [p for p in client.requested_paths if p.endswith("/references")]
+        assert len(ref_calls) == 1
+
+    async def test_same_named_symbols_across_repositories_keep_both(self) -> None:
+        """Without a repository filter, each repository's references are kept."""
+        client = FakeInxr2Client()
+        client.add_repository(1, "repo-a")
+        client.add_repository(2, "repo-b")
+        self._type_with_extensions(client, 1)
+        self._type_with_extensions(client, 2)
+        client.add_reference(10, "a/Home.swift", 3, "usage", "HippoStage")
+        client.add_reference(21, "b/Home.swift", 4, "usage", "HippoStage")
+
+        result = await find_references.handle(client, {"name": "HippoStage"})
+
+        assert "2 found" in result
+        assert result.count("a/Home.swift:3") == 1
+        assert result.count("b/Home.swift:4") == 1
+
+    async def test_same_line_references_show_distinct_columns(self) -> None:
+        """Two annotations on one line are told apart by a 1-based column."""
+        client = FakeInxr2Client()
+        client.add_symbol(1, "HippoStage", kind="enum")
+        line = "static func < (lhs: HippoStage, rhs: HippoStage) -> Bool"
+        client.add_reference(1, "HippoStage.swift", 17, "type_annotation", line, 20)
+        client.add_reference(1, "HippoStage.swift", 17, "type_annotation", line, 37)
+
+        result = await find_references.handle(client, {"name": "HippoStage"})
+
+        assert "2 found" in result
+        assert "HippoStage.swift:17:21" in result
+        assert "HippoStage.swift:17:38" in result
+
+    async def test_reports_truncation_when_api_total_exceeds_fetched(self) -> None:
+        client = FakeInxr2Client()
+        client.add_symbol(1, "log", kind="function")
+        for line in range(1, 151):
+            client.add_reference(1, "src/app.py", line, "call", "log()")
+
+        result = await find_references.handle(client, {"name": "log"})
+
+        assert "100 found" in result
+        assert "showing the first 100 of 150" in result
+
+    async def test_description_warns_about_inferred_type_uses(self) -> None:
+        assert "search_code" in find_references.TOOL_DESCRIPTION
+        assert "inferred" in find_references.TOOL_DESCRIPTION
+
 
 # --- go_to_definition ---
 
@@ -1265,6 +1350,21 @@ class TestReviewHelper:
 
 
 class TestGetChangeImpact:
+    async def test_same_named_symbols_count_each_reference_once(self) -> None:
+        """Regression #641: a type and its extension share one by_name ref set."""
+        client = FakeInxr2Client()
+        client.add_repository(1, "my-repo")
+        client.add_symbol(1, "Stage", kind="enum", file_path="Stage.swift")
+        client.add_symbol(2, "Stage", kind="extension", file_path="Stage+UI.swift")
+        client.add_reference(1, "src/app.swift", 20, "usage", "Stage")
+        client.add_reference(2, "src/view.swift", 5, "usage", "Stage")
+
+        result = await get_change_impact.handle(
+            client, {"name": "Stage", "repository": "my-repo"}
+        )
+
+        assert "Direct references: 2" in result
+
     async def test_shows_symbol_definition_and_direct_references(self) -> None:
         client = FakeInxr2Client()
         client.add_repository(1, "my-repo")
