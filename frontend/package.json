@@ -24,7 +24,7 @@
     "@mui/material": "^5.15.0",
     "@types/diff": "^7.0.2",
     "diff": "^8.0.3",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "mermaid": "^11.17.2",
     "prismjs": "^1.29.0",
     "react": "^19.2.7",
@@ -35,7 +35,7 @@
     "remark-gfm": "^4.0.1"
   },
   "overrides": {
-    "minimatch": "^10.2.1"
+    "minimatch": "^11.0.8"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
