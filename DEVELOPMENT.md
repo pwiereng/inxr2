@@ -27,7 +27,7 @@ This is the easiest way to get started:
 
 3. **You're ready!** The container includes:
    - Python 3.11 with all dev tools
-   - Node.js 20 with npm
+   - Node.js 24 with npm
    - PostgreSQL database (embedded inside the dev container)
    - All dependencies auto-installed on startup
    - VS Code extensions configured
