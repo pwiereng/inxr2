@@ -35,19 +35,7 @@ id = "PYSEC-2026-249" # GHSA-82w8-qh3p-5jfq, fixed in 1.3.1
 ignoreUntil = 2027-02-01T00:00:00Z
 reason = "starlette 1.x is blocked by FastAPI's include_router() regression; accepted risk tracked in #518 (Phase 1c)"
 
-# --- npm: picomatch 4.0.4 (no upstream fix yet; dev/build only) ---------------
-
-[[IgnoredVulns]]
-id = "GHSA-fc5q-39xc-vjpf" # ReDoS via repeated extglobs; vulnerable <= 4.0.7, no fixed release
-ignoreUntil = 2027-02-01T00:00:00Z
-reason = "no patched picomatch exists; dev/build-only via vite/vitest, patterns come from our own config (not user input); tracked in #625"
-
 # --- npm: transitive deps pinned below the fix by their parents (#585) --------
-
-[[IgnoredVulns]]
-id = "GHSA-g3hv-75wg-m249" # minimatch 10.2.5, fixed in 11.0.1
-ignoreUntil = 2027-02-01T00:00:00Z
-reason = "dev-only, via the eslint/typescript-eslint chain; 11.0.1 is outside the range they accept; tracked in #585 (deferred in #579)"
 
 [[IgnoredVulns]]
 id = "GHSA-238p-pmpm-9mq7" # katex 0.16.47, fixed in 0.18.2
