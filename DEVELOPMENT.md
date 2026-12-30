@@ -73,10 +73,14 @@ To test from another device, set `DEV_BIND_ADDR` in `.env` (each worktree has it
 ```bash
 echo "DEV_BIND_ADDR=0.0.0.0" >> .env
 docker compose -f docker-compose.dev.yml up -d
+
+# If the QA agent is running, use this instead; without the profile its container keeps the old address
+docker compose -f docker-compose.dev.yml --profile qa up -d
 ```
 
 > ⚠️ `0.0.0.0` exposes unauthenticated development servers to everyone on your network. Use it only on a network you
-> trust, and remove the setting and recreate the container when you're done.
+> trust. When you're done, remove the setting and recreate the containers with the same command, including
+> `--profile qa` if the QA agent is running, or its port stays exposed.
 
 ### Running Tests in Docker
 
