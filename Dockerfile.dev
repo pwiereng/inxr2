@@ -9,14 +9,14 @@
 # dev image could not be built at all (issue #538). The official image is on
 # Docker Hub, which this build already depends on for the Python base, so this
 # adds no new trust domain — and the digest makes the Node/npm versions
-# reproducible instead of "whatever node_20.x resolves to today".
+# reproducible instead of "whatever the apt repo serves today".
 #
 # Must stay on the same Debian release as the base image below (trixie), since
 # the copied `node` binary links against the base image's glibc/libstdc++.
 #
 # To update: pick a tag, resolve its multi-arch index digest, and paste it here:
-#   docker buildx imagetools inspect node:20-trixie-slim | head -3
-FROM node:20-trixie-slim@sha256:abfbe12cc943141a0c9e8c0a57d710df1dadd95d35e8662cc02958b284d1f35b AS node
+#   docker buildx imagetools inspect node:24-trixie-slim | head -3
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS node
 
 FROM python:3.11-slim
 
@@ -59,9 +59,8 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack
 
 # Verify installations. The node check encodes frontend/package.json "engines"
-# (^20.19.0 || >=22.0.0) so that a bad digest bump — a 21.x tag, or a 20.x
-# older than 20.19 — fails the build here, on the manual update path documented
-# above. A bare major-version floor would let both of those through.
+# (>=24.0.0) so that a bad digest bump — an older, end-of-life major — fails
+# the build here, on the manual update path documented above.
 #
 # The range is duplicated rather than read from frontend/package.json: that
 # file is bind-mounted at runtime, not present at build time, and COPYing it in
@@ -72,7 +71,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
 # engine-strict defaults to false and `npm ci` merely warns on a mismatch.
 RUN python --version && \
     node --version && \
-    node -e 'const [maj, min] = process.versions.node.split(".").map(Number); if (!((maj === 20 && min >= 19) || maj >= 22)) { throw new Error("node " + process.version + " does not satisfy frontend/package.json engines ^20.19.0 || >=22.0.0"); }' && \
+    node -e 'const major = Number(process.versions.node.split(".")[0]); if (major < 24) { throw new Error("node " + process.version + " does not satisfy frontend/package.json engines >=24.0.0"); }' && \
     npm --version && \
     git --version
 
