@@ -67,6 +67,21 @@ When running, the following services are available:
 - **Frontend (Vite)**: `localhost:5173` (when started)
 - **MCP Server**: `localhost:3000` (SSE transport, started by `./scripts/dev-serve.sh`)
 
+All published ports, including the QA agent's (`9222`), bind to `127.0.0.1`, so only your own machine can reach them.
+To test from another device, set `DEV_BIND_ADDR` in `.env` (each worktree has its own) and recreate the container:
+
+```bash
+echo "DEV_BIND_ADDR=0.0.0.0" >> .env
+docker compose -f docker-compose.dev.yml up -d
+
+# If the QA agent is running, use this instead; without the profile its container keeps the old address
+docker compose -f docker-compose.dev.yml --profile qa up -d
+```
+
+> ⚠️ `0.0.0.0` exposes unauthenticated development servers to everyone on your network. Use it only on a network you
+> trust. When you're done, remove the setting and recreate the containers with the same command, including
+> `--profile qa` if the QA agent is running, or its port stays exposed.
+
 ### Running Tests in Docker
 
 ```bash

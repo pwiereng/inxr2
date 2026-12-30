@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import LogicalView from './LogicalView'
@@ -1115,6 +1115,101 @@ describe('LogicalView', () => {
       expect(await screen.findByText('baseFn()')).toBeInTheDocument()
       expect(screen.getByTestId('location')).toHaveTextContent('/logical-view')
       expect(screen.getByTestId('location')).not.toHaveTextContent('/browse/')
+    })
+  })
+
+  // A scroll timer that outlives the page touches `document` after the test
+  // environment is torn down, which fails the whole vitest run.
+  describe('delayed scroll to a file', () => {
+    const PAST_SCROLL_DELAY_MS = 400
+
+    // Files 1 (app.py) and 2 (base.py); app.py's class extends one in base.py.
+    function mockTwoFiles(targetSymbols: () => Promise<SymbolTreeResponse>) {
+      mockGetSymbolTree.mockImplementation(async (_repo, params) => {
+        if (params?.file_id === 2) return targetSymbols()
+        if (params?.file_id === 1) {
+          return tierSymbols([
+            makeTreeSymbol({
+              name: 'Derived',
+              kind: 'class',
+              inheritance: [
+                {
+                  reference_text: 'Base',
+                  target_symbol_id: 99,
+                  target_file_id: 2,
+                  target_file_path: 'src/base.py',
+                  target_line: 10,
+                },
+              ],
+            }),
+          ])
+        }
+        return tier1([
+          makeFile({ file_id: 1, path: 'src/app.py' }),
+          makeFile({ file_id: 2, path: 'src/base.py' }),
+        ])
+      })
+    }
+
+    const baseSymbols = async () => tierSymbols([makeTreeSymbol({ id: 300, name: 'baseFn' })])
+
+    async function cmdClickExtendsChip() {
+      const user = userEvent.setup({ delay: null })
+      await user.click(await screen.findByText('app.py'))
+      const chip = await screen.findByText('extends Base')
+      await user.keyboard('{Meta>}')
+      await user.click(chip)
+      await user.keyboard('{/Meta}')
+    }
+
+    async function expectNoLookupAfterUnmount(fileId: number, afterUnmount?: () => void) {
+      const querySelector = vi.spyOn(document, 'querySelector')
+      cleanup()
+      afterUnmount?.()
+      await new Promise((resolve) => setTimeout(resolve, PAST_SCROLL_DELAY_MS))
+      expect(querySelector).not.toHaveBeenCalledWith(`[data-file-id="${fileId}"]`)
+    }
+
+    it('scrolls to the file named in the URL', async () => {
+      mockTwoFiles(baseSymbols)
+      renderView('/logical-view?repo=myrepo&branch=main&commit=deadbeef&file=src/base.py')
+      await screen.findByText('baseFn()')
+      await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1))
+    })
+
+    it('cancels the URL-driven scroll when the page unmounts', async () => {
+      mockTwoFiles(baseSymbols)
+      renderView('/logical-view?repo=myrepo&branch=main&commit=deadbeef&file=src/base.py')
+      await screen.findByText('baseFn()')
+      await expectNoLookupAfterUnmount(2)
+    })
+
+    it('scrolls to the inheritance target on Cmd+click', async () => {
+      mockTwoFiles(baseSymbols)
+      renderView()
+      await cmdClickExtendsChip()
+      await waitFor(() =>
+        expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({
+          behavior: 'smooth',
+          block: 'center',
+        })
+      )
+    })
+
+    it('cancels the Cmd+click scroll when the page unmounts', async () => {
+      mockTwoFiles(baseSymbols)
+      renderView()
+      await cmdClickExtendsChip()
+      await screen.findByText('baseFn()')
+      await expectNoLookupAfterUnmount(2)
+    })
+
+    it('does not start the Cmd+click scroll if the page unmounts while the file loads', async () => {
+      let resolveTarget: (response: SymbolTreeResponse) => void = () => {}
+      mockTwoFiles(() => new Promise((resolve) => (resolveTarget = resolve)))
+      renderView()
+      await cmdClickExtendsChip()
+      await expectNoLookupAfterUnmount(2, () => resolveTarget(tierSymbols([])))
     })
   })
 

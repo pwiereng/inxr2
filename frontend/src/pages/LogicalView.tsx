@@ -155,6 +155,18 @@ export default function LogicalView(): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null)
   const savedScrollTop = useRef(0)
   const initialFileExpanded = useRef(false)
+  const isMounted = useRef(false)
+  const locateScrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  // Cancel a pending Cmd/Ctrl+click scroll on unmount. isMounted also stops a
+  // click that is still loading its file from starting the timer afterwards.
+  useEffect(() => {
+    isMounted.current = true
+    return () => {
+      isMounted.current = false
+      clearTimeout(locateScrollTimer.current)
+    }
+  }, [])
 
   // Derive available languages from loaded files
   const availableLanguages = useMemo(() => getAvailableLanguages(files), [files])
@@ -537,6 +549,7 @@ export default function LogicalView(): React.ReactElement {
     initialFileExpanded.current = true
 
     let cancelled = false
+    let scrollTimer: ReturnType<typeof setTimeout> | undefined
     const expandFromUrl = async () => {
       const fileId = file.file_id
 
@@ -591,7 +604,7 @@ export default function LogicalView(): React.ReactElement {
       })
 
       // Scroll into view after render
-      setTimeout(() => {
+      scrollTimer = setTimeout(() => {
         const el = document.querySelector(`[data-file-id="${fileId}"]`)
         el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       }, 300)
@@ -600,6 +613,7 @@ export default function LogicalView(): React.ReactElement {
     expandFromUrl()
     return () => {
       cancelled = true
+      clearTimeout(scrollTimer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileParam, files.length, repoName, branch, commit])
@@ -630,10 +644,12 @@ export default function LogicalView(): React.ReactElement {
         // Expand the file if not already expanded
         if (!expanded.files.has(targetFileId)) {
           await toggleFile(targetFileId)
+          if (!isMounted.current) return
         }
 
         // Scroll to the file node after a short delay for render
-        setTimeout(() => {
+        clearTimeout(locateScrollTimer.current)
+        locateScrollTimer.current = setTimeout(() => {
           const el = document.querySelector(`[data-file-id="${targetFileId}"]`)
           el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
         }, 200)

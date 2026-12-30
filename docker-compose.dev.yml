@@ -18,10 +18,12 @@ services:
       - node_modules:/workspace/frontend/node_modules
       # PostgreSQL data persistence
       - pgdata:/home/devuser/pgdata
+    # Published on localhost only: these servers have no authentication.
+    # Set DEV_BIND_ADDR to change the host address (see DEVELOPMENT.md).
     ports:
-      - "${APP_PORT:-8000}:8000"        # FastAPI backend
-      - "${FRONTEND_PORT:-5173}:5173"   # Vite frontend dev server
-      - "${MCP_PORT:-3000}:3000"        # MCP server (SSE)
+      - "${DEV_BIND_ADDR:-127.0.0.1}:${APP_PORT:-8000}:8000"        # FastAPI backend
+      - "${DEV_BIND_ADDR:-127.0.0.1}:${FRONTEND_PORT:-5173}:5173"   # Vite frontend dev server
+      - "${DEV_BIND_ADDR:-127.0.0.1}:${MCP_PORT:-3000}:3000"        # MCP server (SSE)
     stdin_open: true
     tty: true
     command: /bin/bash
@@ -33,7 +35,7 @@ services:
       dockerfile: Dockerfile
     container_name: ${COMPOSE_CONTAINER_PREFIX:-inxr2}-playwright
     ports:
-      - "${PLAYWRIGHT_PORT:-9222}:9222"
+      - "${DEV_BIND_ADDR:-127.0.0.1}:${PLAYWRIGHT_PORT:-9222}:9222"
     profiles:
       - qa  # Only start with --profile qa
 
