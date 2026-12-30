@@ -1,14 +1,8 @@
 # osv-scanner config for CI's `dependency-scan` job (.github/workflows/ci.yml).
 #
-# Every entry below is a KNOWN, DEFERRED advisory with a tracking issue. They
-# are ignored so the job stays green and fails only on NEW findings. Each one
-# has an `ignoreUntil` expiry so it resurfaces if the upgrade stalls. When an
-# entry expires, re-check the tracking issue and either fix it or renew it with
-# an updated reason. Delete entries once the fix lands.
-
-# --- npm: transitive deps pinned below the fix by their parents (#585) --------
-
-[[IgnoredVulns]]
-id = "GHSA-238p-pmpm-9mq7" # katex 0.16.47, fixed in 0.18.2
-ignoreUntil = 2027-02-01T00:00:00Z
-reason = "transitive via mermaid; 0.18.2 is outside mermaid's accepted range; tracked in #585 (deferred in #579)"
+# There are no ignored advisories at the moment, so the job fails on any finding.
+#
+# To defer one, add an [[IgnoredVulns]] entry with its `id`, a `reason` naming
+# the tracking issue, and an `ignoreUntil` expiry so it resurfaces if the
+# upgrade stalls. When an entry expires, re-check the tracking issue and either
+# fix it or renew it with an updated reason. Delete entries once the fix lands.

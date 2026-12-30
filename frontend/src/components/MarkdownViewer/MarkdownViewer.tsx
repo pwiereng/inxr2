@@ -9,9 +9,22 @@ import Prism from 'prismjs'
 import { getPrismLanguage } from '@/lib/prismLanguages'
 import { splitFrontMatter, type FrontMatter } from '@/lib/frontMatter'
 
-// Initialize mermaid once at module level (startOnLoad only — theme is set per-render
-// via the %%{init}%% directive to avoid global-state races when multiple diagrams mount).
-mermaid.initialize({ startOnLoad: false })
+// Initialize mermaid once at module level (theme is set per-render via the %%{init}%%
+// directive to avoid global-state races when multiple diagrams mount).
+//
+// Mermaid 12 changed its defaults (ELK layout, "neo" look, narrower label wrapping, a
+// minimum node width). These options keep the mermaid 11 appearance; a diagram can still
+// override them with its own directive.
+mermaid.initialize({
+  startOnLoad: false,
+  layout: 'dagre',
+  look: 'classic',
+  flowchart: { wrappingWidth: 200, minNodeWidth: 0 },
+  state: { wrappingWidth: 200, minNodeWidth: 0 },
+  // The global `layout` would otherwise replace the layouts these two types rely on.
+  mindmap: { layout: 'cose-bilkent' },
+  swimlane: { layout: 'swimlane' },
+})
 
 interface MarkdownViewerProps {
   content: string
