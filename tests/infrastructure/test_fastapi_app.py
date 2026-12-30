@@ -72,31 +72,46 @@ class TestCreateApp:
         assert response.status_code == 200
         assert response.json() == {"status": "healthy"}
 
-    def test_repositories_router_registered(self, app: FastAPI) -> None:
-        """App should have repositories router registered."""
-        routes = [getattr(route, "path", "") for route in app.routes]
-        # Check for at least one repository endpoint
-        assert any("/api/repositories" in route for route in routes)
+    @pytest.mark.parametrize(
+        ("path", "allowed_method"),
+        [
+            # At least one endpoint from every router create_app() includes.
+            ("/api/repositories", "GET"),
+            ("/api/repositories/by-name/some-repo/tree", "GET"),
+            ("/api/index/local", "POST"),
+            ("/api/symbols", "GET"),
+            ("/api/symbols/1/references", "GET"),
+            ("/api/files/by-path", "GET"),
+            ("/api/files/1/content", "GET"),
+            ("/api/commits", "GET"),
+            ("/api/search/text", "GET"),
+            ("/api/renames/by-commit", "GET"),
+            ("/api/activity", "GET"),
+            ("/api/activity/ingest", "POST"),
+        ],
+    )
+    async def test_included_routes_are_reachable(
+        self, client: AsyncClient, path: str, allowed_method: str
+    ) -> None:
+        """Every included router should answer requests made through the app.
 
-    def test_indexing_router_registered(self, app: FastAPI) -> None:
-        """App should have indexing router registered."""
-        routes = [getattr(route, "path", "") for route in app.routes]
-        assert any("/api/index" in route for route in routes)
+        Requests go through the app instead of walking ``app.routes``, whose
+        structure is a FastAPI implementation detail: since 0.137 it no longer
+        lists the routes of included routers, although they are still served.
 
-    def test_symbols_router_registered(self, app: FastAPI) -> None:
-        """App should have symbols router registered."""
-        routes = [getattr(route, "path", "") for route in app.routes]
-        assert any("/api/symbols" in route for route in routes)
+        An unsupported method gets 405 plus the supported one from a registered
+        route, and 404 from a missing one, without running the endpoint (which
+        would need a database).
+        """
+        response = await client.delete(path)
+        assert response.status_code == 405
+        # FastAPI also lists HEAD for GET routes since 0.170, so check membership.
+        assert allowed_method in response.headers["allow"].split(", ")
 
-    def test_files_router_registered(self, app: FastAPI) -> None:
-        """App should have files router registered."""
-        routes = [getattr(route, "path", "") for route in app.routes]
-        assert any("/api/files" in route for route in routes)
-
-    def test_commits_router_registered(self, app: FastAPI) -> None:
-        """App should have commits router registered."""
-        routes = [getattr(route, "path", "") for route in app.routes]
-        assert any("/api/commits" in route for route in routes)
+    async def test_unknown_api_route_is_not_found(self, client: AsyncClient) -> None:
+        """An unregistered path should give 404, so the 405s above mean something."""
+        response = await client.delete("/api/no-such-route")
+        assert response.status_code == 404
 
 
 class TestCorsConfiguration:

@@ -163,8 +163,8 @@ osv-scanner scans it for known vulnerabilities.
 
 For local development without Docker, use a dedicated virtualenv. Don't install
 into the host's system Python, and don't install into `inxr2-dev`: its single
-shared environment pins the older fastapi/starlette the backend needs, and this
-lock would replace them.
+shared environment pins the fastapi/starlette versions the backend needs, and
+this lock would replace them.
 
 ```bash
 cd qa-agent
